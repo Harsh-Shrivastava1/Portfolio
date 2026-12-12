@@ -484,6 +484,272 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
+    const certificateLightbox = document.getElementById('certificate-lightbox');
+    if (certificateLightbox) {
+        const dialog = certificateLightbox.querySelector('.certificate-lightbox__dialog');
+        const backdrop = certificateLightbox.querySelector('.certificate-lightbox__backdrop');
+        const titleElement = certificateLightbox.querySelector('#certificate-lightbox-title');
+        const issuerElement = certificateLightbox.querySelector('#certificate-lightbox-issuer');
+        const previewImage = certificateLightbox.querySelector('[data-certificate-image]');
+        const viewport = certificateLightbox.querySelector('[data-certificate-viewport]');
+        const canvas = certificateLightbox.querySelector('[data-certificate-canvas]');
+        const status = certificateLightbox.querySelector('[data-certificate-status]');
+        const closeButton = certificateLightbox.querySelector('[data-certificate-close]');
+        const previousButton = certificateLightbox.querySelector('[data-certificate-previous]');
+        const nextButton = certificateLightbox.querySelector('[data-certificate-next]');
+        const zoomOutButton = certificateLightbox.querySelector('[data-certificate-zoom-out]');
+        const zoomInButton = certificateLightbox.querySelector('[data-certificate-zoom-in]');
+        const zoomResetButton = certificateLightbox.querySelector('[data-certificate-zoom-reset]');
+        const zoomLevel = certificateLightbox.querySelector('[data-certificate-zoom-level]');
+        const fullscreenButton = certificateLightbox.querySelector('[data-certificate-fullscreen]');
+        const fullscreenIcon = fullscreenButton.querySelector('i');
+        const downloadLink = certificateLightbox.querySelector('[data-certificate-download]');
+        const certificates = [];
+
+        document.querySelectorAll('.certificate-card').forEach(card => {
+            const viewLink = card.querySelector('[data-certificate-view]');
+            const title = card.querySelector('h3');
+            const issuer = card.querySelector('.certificate-issuer');
+            const source = viewLink && viewLink.getAttribute('href');
+
+            if (!viewLink || !title || !issuer || !source) {
+                console.error('Certificate preview needs a View link, title, issuer, and image source.', card);
+                return;
+            }
+
+            const certificate = {
+                viewLink,
+                source,
+                title: title.textContent.trim(),
+                issuer: issuer.textContent.trim()
+            };
+            const index = certificates.push(certificate) - 1;
+
+            viewLink.setAttribute('aria-label', `View ${certificate.title} certificate`);
+            viewLink.addEventListener('click', event => {
+                event.preventDefault();
+                openCertificate(index, viewLink);
+            });
+        });
+
+        let currentIndex = -1;
+        let zoom = 1;
+        let returnFocusElement = null;
+        let previousBodyOverflow = '';
+        let previousDocumentOverflow = '';
+        let closeTimer = null;
+
+        function updateZoomControls() {
+            zoomLevel.textContent = `${Math.round(zoom * 100)}%`;
+            zoomOutButton.disabled = zoom <= 0.5;
+            zoomInButton.disabled = zoom >= 3;
+            zoomResetButton.disabled = zoom === 1;
+        }
+
+        function renderPreviewImage() {
+            if (!previewImage.naturalWidth || certificateLightbox.hidden) return;
+
+            const availableWidth = Math.max(viewport.clientWidth - 48, 1);
+            const availableHeight = Math.max(viewport.clientHeight - 48, 1);
+            const fitScale = Math.min(
+                availableWidth / previewImage.naturalWidth,
+                availableHeight / previewImage.naturalHeight
+            );
+            const width = Math.round(previewImage.naturalWidth * fitScale * zoom);
+            const height = Math.round(previewImage.naturalHeight * fitScale * zoom);
+
+            previewImage.style.width = `${width}px`;
+            previewImage.style.height = `${height}px`;
+            canvas.style.width = `${Math.max(viewport.clientWidth, width)}px`;
+            canvas.style.height = `${Math.max(viewport.clientHeight, height)}px`;
+        }
+
+        function setZoom(value) {
+            zoom = Math.max(0.5, Math.min(3, Math.round(value * 100) / 100));
+            updateZoomControls();
+            renderPreviewImage();
+        }
+
+        function updateFullscreenControl() {
+            const isFullscreen = document.fullscreenElement === dialog ||
+                dialog.classList.contains('is-fullscreen-fallback');
+            fullscreenButton.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
+            fullscreenIcon.className = `fas ${isFullscreen ? 'fa-compress' : 'fa-expand'}`;
+        }
+
+        function setCertificate(index) {
+            if (!certificates.length) {
+                status.textContent = 'No certificates are available to preview.';
+                return;
+            }
+
+            currentIndex = (index + certificates.length) % certificates.length;
+            const certificate = certificates[currentIndex];
+            titleElement.textContent = certificate.title;
+            issuerElement.textContent = certificate.issuer;
+            previewImage.alt = `${certificate.title} certificate from ${certificate.issuer}`;
+            previewImage.hidden = true;
+            previewImage.style.width = '';
+            previewImage.style.height = '';
+            canvas.style.width = '100%';
+            canvas.style.height = '100%';
+            viewport.scrollTo(0, 0);
+            status.textContent = '';
+            downloadLink.href = certificate.source;
+            downloadLink.download = certificate.source.split(/[\\/]/).pop() || certificate.title;
+            setZoom(1);
+            previewImage.src = certificate.source;
+        }
+
+        function openCertificate(index, trigger) {
+            if (closeTimer) window.clearTimeout(closeTimer);
+            returnFocusElement = trigger;
+            if (certificateLightbox.hidden) {
+                previousBodyOverflow = document.body.style.overflow;
+                previousDocumentOverflow = document.documentElement.style.overflow;
+            }
+            document.body.style.overflow = 'hidden';
+            document.documentElement.style.overflow = 'hidden';
+            certificateLightbox.hidden = false;
+            setCertificate(index);
+            document.addEventListener('keydown', handleLightboxKeydown);
+
+            window.requestAnimationFrame(() => {
+                certificateLightbox.classList.add('is-open');
+                closeButton.focus();
+                renderPreviewImage();
+            });
+        }
+
+        function closeCertificate() {
+            if (certificateLightbox.hidden) return;
+
+            certificateLightbox.classList.remove('is-open');
+            document.removeEventListener('keydown', handleLightboxKeydown);
+            document.body.style.overflow = previousBodyOverflow;
+            document.documentElement.style.overflow = previousDocumentOverflow;
+            dialog.classList.remove('is-fullscreen-fallback');
+            updateFullscreenControl();
+
+            if (document.fullscreenElement === dialog) {
+                document.exitFullscreen().catch(error => {
+                    console.error('Could not exit certificate fullscreen mode.', error);
+                });
+            }
+
+            closeTimer = window.setTimeout(() => {
+                certificateLightbox.hidden = true;
+                if (returnFocusElement && returnFocusElement.isConnected) {
+                    returnFocusElement.focus();
+                }
+            }, 240);
+        }
+
+        function handleLightboxKeydown(event) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeCertificate();
+                return;
+            }
+
+            if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                setCertificate(currentIndex - 1);
+                return;
+            }
+
+            if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                setCertificate(currentIndex + 1);
+                return;
+            }
+
+            if (event.key !== 'Tab') return;
+
+            const focusableElements = Array.from(dialog.querySelectorAll(
+                'button:not(:disabled), a[href]:not([tabindex="-1"]), [tabindex="0"]'
+            ));
+            if (!focusableElements.length) {
+                event.preventDefault();
+                dialog.focus();
+                return;
+            }
+
+            const first = focusableElements[0];
+            const last = focusableElements[focusableElements.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+
+        previewImage.addEventListener('load', () => {
+            previewImage.hidden = false;
+            status.textContent = '';
+            renderPreviewImage();
+        });
+        previewImage.addEventListener('error', () => {
+            previewImage.hidden = true;
+            status.textContent = 'This certificate could not be loaded.';
+        });
+        closeButton.addEventListener('click', closeCertificate);
+        backdrop.addEventListener('click', closeCertificate);
+        previousButton.addEventListener('click', () => setCertificate(currentIndex - 1));
+        nextButton.addEventListener('click', () => setCertificate(currentIndex + 1));
+        zoomOutButton.addEventListener('click', () => setZoom(zoom - 0.25));
+        zoomInButton.addEventListener('click', () => setZoom(zoom + 0.25));
+        zoomResetButton.addEventListener('click', () => setZoom(1));
+        fullscreenButton.addEventListener('click', async () => {
+            if (document.fullscreenElement === dialog) {
+                try {
+                    await document.exitFullscreen();
+                } catch (error) {
+                    status.textContent = 'Could not exit fullscreen mode.';
+                    console.error('Could not exit certificate fullscreen mode.', error);
+                }
+                return;
+            }
+
+            if (dialog.classList.contains('is-fullscreen-fallback')) {
+                dialog.classList.remove('is-fullscreen-fallback');
+                status.textContent = '';
+                updateFullscreenControl();
+                renderPreviewImage();
+                return;
+            }
+
+            if (!document.fullscreenEnabled || !dialog.requestFullscreen) {
+                dialog.classList.add('is-fullscreen-fallback');
+                status.textContent = 'Fullscreen is unsupported; expanded preview mode is active.';
+                updateFullscreenControl();
+                renderPreviewImage();
+                return;
+            }
+
+            try {
+                await dialog.requestFullscreen();
+            } catch (error) {
+                console.error('Could not change certificate fullscreen mode.', error);
+                dialog.classList.add('is-fullscreen-fallback');
+                status.textContent = 'Fullscreen is unavailable; expanded preview mode is active.';
+                updateFullscreenControl();
+                renderPreviewImage();
+            }
+        });
+        certificateLightbox.addEventListener('click', event => {
+            if (event.target === certificateLightbox) closeCertificate();
+        });
+        window.addEventListener('resize', renderPreviewImage);
+        document.addEventListener('fullscreenchange', () => {
+            updateFullscreenControl();
+            renderPreviewImage();
+        });
+        updateZoomControls();
+    }
+
     //  Robust smooth scrolling using event delegation (native, no GSAP dependency)
     document.addEventListener('click', function(e) {
         const anchor = e.target.closest('a[href^="#"]');
