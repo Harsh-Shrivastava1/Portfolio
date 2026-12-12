@@ -473,6 +473,17 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    document.querySelectorAll('.certificate-read-more').forEach(button => {
+        button.addEventListener('click', () => {
+            const description = button.previousElementSibling;
+            if (!description || !description.classList.contains('certificate-description')) return;
+
+            const expanded = description.classList.toggle('expanded');
+            button.textContent = expanded ? 'Read less' : 'Read more';
+            button.setAttribute('aria-expanded', String(expanded));
+        });
+    });
+
     //  Robust smooth scrolling using event delegation (native, no GSAP dependency)
     document.addEventListener('click', function(e) {
         const anchor = e.target.closest('a[href^="#"]');

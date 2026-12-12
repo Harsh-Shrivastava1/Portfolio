@@ -2844,6 +2844,32 @@ footer p {
     overflow: hidden;
 }
 
+.certificate-description.expanded {
+    display: block;
+    overflow: visible;
+    -webkit-line-clamp: unset;
+}
+
+.certificate-read-more {
+    align-self: flex-start;
+    margin: -1rem 0 1rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #64748b;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 0.2s ease;
+}
+
+.certificate-read-more:hover,
+.certificate-read-more:focus-visible {
+    color: var(--primary-color);
+    text-decoration: underline;
+}
+
 .certificate-tags {
     display: flex;
     flex-wrap: wrap;
